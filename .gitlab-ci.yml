@@ -508,6 +508,22 @@ check:snapshot-recording:
       changes:
         - "VauchiSnapshotTests/**"
 
+# The unit and UI jobs take their verdict from scripts/junit-verdict.sh;
+# its test holds the cases where the old inline check passed without a
+# test having run (vauchi/private#203).
+check:junit-verdict:
+  stage: lint
+  extends: [.tart-guest-quick]
+  script:
+    - bash ci/junit-verdict.test.sh
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      changes:
+        - scripts/junit-verdict.sh
+        - ci/junit-verdict.test.sh
+        - .gitlab-ci.yml
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+
 # ============================================================
 # Build Stage
 # ============================================================
@@ -789,20 +805,10 @@ test:unit:
       set -e
     - command -v xcresultparser >/dev/null 2>&1 || brew install a7ex/homebrew-formulae/xcresultparser
     - xcresultparser --output-format junit TestResults > test-results.xml || true
-    # Evaluate actual test results from xcresult, not xcodebuild exit code
-    - |
-      if [ -f test-results.xml ]; then
-        FAILURES=$(grep -c 'failures="[1-9]' test-results.xml || true)
-        ERRORS=$(grep -c 'errors="[1-9]' test-results.xml || true)
-        if [ "$FAILURES" -gt 0 ] || [ "$ERRORS" -gt 0 ]; then
-          echo "❌ Tests failed (${FAILURES} failure suites, ${ERRORS} error suites)"
-          exit 1
-        fi
-        echo "✅ All tests passed (xcodebuild exit ${XCODE_EXIT} was logarchive noise)"
-      elif [ "$XCODE_EXIT" -ne 0 ]; then
-        echo "❌ Tests failed and no results produced (exit code ${XCODE_EXIT})"
-        exit 1
-      fi
+    # The verdict comes from the converted results, not xcodebuild's exit
+    # code; a file with no executed test in it is not a pass
+    # (scripts/junit-verdict.sh, vauchi/private#203).
+    - bash scripts/junit-verdict.sh "Tests" test-results.xml "$XCODE_EXIT"
   artifacts:
     when: always
     paths:
@@ -1077,19 +1083,7 @@ test:unit:
         echo "screenshots captured: $SHOT_COUNT"
         [ "$SHOT_COUNT" -eq 0 ] || find "$TEST_RUNNER_VAUCHI_SCREENSHOT_DIR" -type f -name '*.png' | sort
       fi
-    - |
-      if [ -f ui-test-results.xml ]; then
-        FAILURES=$(grep -c 'failures="[1-9]' ui-test-results.xml || true)
-        ERRORS=$(grep -c 'errors="[1-9]' ui-test-results.xml || true)
-        if [ "$FAILURES" -gt 0 ] || [ "$ERRORS" -gt 0 ]; then
-          echo "❌ UI tests failed (${FAILURES} failure suites, ${ERRORS} error suites)"
-          exit 1
-        fi
-        echo "✅ All UI tests passed (xcodebuild exit ${XCODE_EXIT} was logarchive noise)"
-      elif [ "$XCODE_EXIT" -ne 0 ]; then
-        echo "❌ UI tests failed and no results produced (exit code ${XCODE_EXIT})"
-        exit 1
-      fi
+    - bash scripts/junit-verdict.sh "UI tests" ui-test-results.xml "$XCODE_EXIT"
 
 # .macos-ui-test in a Tart guest (vauchi/private#309), so the
 # automation-mode grant below changes a throwaway VM, not nell. The shared
