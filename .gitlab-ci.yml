@@ -1049,12 +1049,16 @@ test:unit:
     - |
       set +e
       export HOME="$CI_PROJECT_DIR/.spm-home"
-      xcodebuild -project Vauchi.xcodeproj -scheme Vauchi -destination "platform=macOS" \
+      # The exit code goes through a file: PIPESTATUS is bash-only and came
+      # out empty on this runner, which the old inline verdict never read
+      # when a results file existed (vauchi/private#203).
+      rm -f .xcodebuild-exit
+      { xcodebuild -project Vauchi.xcodeproj -scheme Vauchi -destination "platform=macOS" \
         -clonedSourcePackagesDirPath .spm-packages -derivedDataPath .derived-data-ui \
         -disableAutomaticPackageResolution \
         "-only-testing:${UI_TEST_SELECTOR}" -resultBundlePath UITestResults \
-        test-without-building 2>&1 | tee ui-build.log
-      XCODE_EXIT=${PIPESTATUS[0]}
+        test-without-building 2>&1; echo "$?" > .xcodebuild-exit; } | tee ui-build.log
+      XCODE_EXIT=$(cat .xcodebuild-exit)
       set -e
     # The runner's own session log is the only place a connection failure
     # explains itself; xcodebuild prints its path and nothing else.
@@ -1171,13 +1175,14 @@ test:screen-catalog:
     - |
       set +e
       export HOME="$CI_PROJECT_DIR/.spm-home"
-      xcodebuild -project Vauchi.xcodeproj -scheme Vauchi -destination "platform=macOS" \
+      rm -f .xcodebuild-exit
+      { xcodebuild -project Vauchi.xcodeproj -scheme Vauchi -destination "platform=macOS" \
         -clonedSourcePackagesDirPath .spm-packages -derivedDataPath .derived-data \
         -disableAutomaticPackageResolution \
         -only-testing:VauchiSnapshotTests/ScreenCatalogRenderTests \
         -resultBundlePath build/screen_catalog.xcresult \
-        test-without-building | tee screen-catalog.log
-      XCODE_EXIT=${PIPESTATUS[0]}
+        test-without-building; echo "$?" > .xcodebuild-exit; } | tee screen-catalog.log
+      XCODE_EXIT=$(cat .xcodebuild-exit)
       set -e
     - |
       SHOT_COUNT=$(find build/screen-catalog -type f -name '*.png' | wc -l | tr -d ' ')
@@ -1369,12 +1374,13 @@ test:snapshots:
     - |
       set +e
       export HOME="$CI_PROJECT_DIR/.spm-home"
-      xcodebuild -project Vauchi.xcodeproj -scheme Vauchi -destination "platform=macOS" \
+      rm -f .xcodebuild-exit
+      { xcodebuild -project Vauchi.xcodeproj -scheme Vauchi -destination "platform=macOS" \
         -clonedSourcePackagesDirPath .spm-packages -derivedDataPath .derived-data \
         -disableAutomaticPackageResolution \
         -only-testing:VauchiSnapshotTests -resultBundlePath SnapshotTestResults \
-        test-without-building | tee xcodebuild.log
-      XCODE_EXIT=${PIPESTATUS[0]}
+        test-without-building; echo "$?" > .xcodebuild-exit; } | tee xcodebuild.log
+      XCODE_EXIT=$(cat .xcodebuild-exit)
       set -e
     - command -v xcresultparser >/dev/null 2>&1 || brew install a7ex/homebrew-formulae/xcresultparser
     - xcresultparser --output-format junit SnapshotTestResults > test-results.xml || true
